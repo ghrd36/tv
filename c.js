@@ -1,6 +1,6 @@
 (function(){
 'use strict';
-TS.register({name:'Каталог 18+',version:'1.0',settings:true,description:'Справочник фильмов для взрослых. На вкладке «Мои торренты» в верхнем меню дважды нажмите ↑. Поиск по названиям. Источник метаданных — Wikidata.'});
+TS.register({name:'Каталог 18+',version:'1.1',settings:true,description:'Справочник фильмов для взрослых. Верхнее меню → 18+ или боковое меню → Разделы → 18+. Поиск по названиям. Источник метаданных — Wikidata.'});
 // Wikidata, CC0. Compact offline starter set, no artwork or media URLs.
 var base=[
 ['Q133865067','Rest in Pieces',2024,'Harry Sparks'],
@@ -16,7 +16,7 @@ var base=[
 ['Q141993295','House of Sin',2006,'Big Bad Onxxx'],
 ['Q142417220','Out Numbered 3',2005,'Erik Everhard']
 ];
-var fav=TS.storage.get('saved',{}),catalog={},items=[],live=false,group=0,page=0,term='',lastUp=0,genre='',notice='',busy=false,view='';
+var fav=TS.storage.get('saved',{}),catalog={},items=[],live=false,group=0,page=0,term='',genre='',notice='',busy=false,view='';
 function merge(rows){
  rows.forEach(function(a){if(a && /^Q\d+$/.test(a[0]) && a[1] && a[2]>=1970 && a[2]<=new Date().getFullYear()){
  var old=catalog[a[0]];
@@ -141,8 +141,24 @@ TS.on('panel',function(e){
  if(!e.open){live=false;term='';document.body.innerHTML='';}
  else {var f=document.querySelector('.focused');if(f)focus(f);}
 });
+// The sidebar reads .home-nav-btn labels each time it opens.
+var attaching=false;
+async function attach(){
+ if(attaching)return;
+ attaching=true;
+ try{
+  if((await TS.dom.query('#ext-c18',{limit:1})).length)return;
+  var anchor=(await TS.dom.query('#home-topbar #tab-torrents',{limit:1}))[0];
+  if(!anchor)return;
+  await TS.dom.create('<button id="ext-c18" class="home-nav-btn" title="Каталог 18+"><span class="home-nav-text">18+</span></button>',{parent:anchor.h,where:'after'});
+ }catch(ignore){}finally{attaching=false;}
+}
+TS.dom.on('#ext-c18','click',open);
 TS.on('nav',function(e){
- if(live||e.key!=='up'||!e.focused||e.focused.id!=='tab-torrents'||e.moved){lastUp=0;return;}
- var t=Date.now();if(t-lastUp<1100){lastUp=0;open();}else lastUp=t;
+ if(!live && e.key==='enter' && e.focused && e.focused.id==='ext-c18')open();
 });
+TS.on('screen',attach);
+TS.on('home',attach);
+attach();
+setTimeout(attach,1200);
 })();
