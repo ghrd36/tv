@@ -1,6 +1,6 @@
 (function(){
 'use strict';
-TS.register({name:'Каталог 18+',version:'1.1',settings:true,description:'Справочник фильмов для взрослых. Верхнее меню → 18+ или боковое меню → Разделы → 18+. Поиск по названиям. Источник метаданных — Wikidata.'});
+TS.register({name:'Каталог 18+',version:'1.2',settings:true,description:'Справочник фильмов для взрослых. Верхнее меню → 18+ или боковое меню → Разделы → 18+. Поиск по названиям. Источник метаданных — Wikidata.'});
 // Wikidata, CC0. Compact offline starter set, no artwork or media URLs.
 var base=[
 ['Q133865067','Rest in Pieces',2024,'Harry Sparks'],
@@ -110,17 +110,18 @@ function search(){
 function detail(a){
  var root=layout('film');el(root,'h2','',a[4]||a[1]);if(a[4]&&a[4]!==a[1])el(root,'p','',a[1]);
  el(root,'p','',[a[2],a[3],a[5]].filter(Boolean).join('   ·   '));
- el(root,'p','','Наличие раздачи не подтверждено. Можно проверить совпадения в «Моих торрентах» или ввести название в поиске TorrStream.');
+ el(root,'p','','Это карточка из Wikidata. Для поиска раздач откройте «Фильтры», смените «Глобальный поиск» на «Торренты» и введите название вручную. Наличие раздачи не гарантировано.');
  var bar=el(root,'div','bar'),back=btn(bar,'‹ Каталог',function(){list(a[0]);});
  btn(bar,fav[a[0]]?'★ Убрать':'☆ В избранное',function(){if(fav[a[0]])delete fav[a[0]];else fav[a[0]]=a;TS.storage.set('saved',fav);detail(a);});
  btn(bar,'Мои торренты',function(){go('#tab-torrents',a).catch(function(){});});
- btn(bar,'Открыть поиск TorrStream',function(){go('#tab-search').catch(function(){});});
+ btn(bar,'Открыть поиск TorrStream',function(){go('#tab-search',a).catch(function(){});});
  el(root,'p','',notice).id='c-note';focus(back);
 }
 async function go(sel,a){
  var h=(await TS.dom.query(sel,{limit:1}))[0];
  if(!h){notice='Откройте каталог из верхнего меню «Мои торренты».';message();return;}
  TS.panel.close();await TS.dom.click(h.h);
+ if(sel==='#tab-search'){await showTitle(a);return;}
  if(!a)return;
  for(var i=0;i<5;i++){
   await new Promise(function(done){setTimeout(done,400);});
@@ -130,7 +131,22 @@ async function go(sel,a){
   if(found.length){await TS.dom.focus(found[0].h);return;}
  }
 }
+var hint=0,hintTimer;
+function clearHint(){
+ if(hint){TS.dom.remove(hint).catch(function(){});hint=0;}
+ clearTimeout(hintTimer);
+}
+async function showTitle(a){
+ clearHint();
+ var head=(await TS.dom.query('#search-overlay .search-screen-toolbar',{limit:1}))[0];
+ if(!head || await TS.app.screen()!=='search')return;
+ var title=a[1].replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+ var item=await TS.dom.create('<div style="font-size:1.12vw;padding:.32em 1em;color:white;line-height:1.4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:none">Фильтры → Торренты · Введите вручную: <b>'+title+'</b></div>',{parent:head.h,where:'after'});
+ hint=item.h;
+ if(await TS.app.screen()!=='search')clearHint();else hintTimer=setTimeout(clearHint,60000);
+}
 function open(){
+ release();
  if(live)return;
  live=true;genre=term='';page=group=0;
  TS.panel.open('18+');list();
@@ -154,10 +170,40 @@ async function attach(){
  }catch(ignore){}finally{attaching=false;}
 }
 TS.dom.on('#ext-c18','click',open);
+// Home uses a fixed list. Interpose one focus stop when crossing our entry.
+var held=false,seq=0;
+function release(){
+ seq++;
+ if(held){held=false;TS.keys.capture(false);}
+}
+async function stopAtButton(e){
+ var ticket=++seq, el=(await TS.dom.query('#ext-c18',{limit:1}))[0];
+ if(!el||!el.visible||live||ticket!==seq)return;
+ var f=await TS.dom.focused();
+ if(!f||f.id!==e.focused.id||live||ticket!==seq)return;
+ await TS.dom.focus(el.h);
+ if(live||ticket!==seq)return;
+ held=true;
+ TS.keys.capture(true,{keys:['left','right','enter','down']});
+}
 TS.on('nav',function(e){
- if(!live && e.key==='enter' && e.focused && e.focused.id==='ext-c18')open();
+ if(live)return;
+ var id=e.focused && e.focused.id;
+ if(e.key==='enter' && id==='ext-c18'){open();return;}
+ if(held && id!=='ext-c18')release();
+ if(e.screen==='home' && e.moved && ((e.key==='right'&&id==='tab-donate')||(e.key==='left'&&id==='tab-torrents')))
+  stopAtButton(e).catch(release);
 });
-TS.on('screen',attach);
+TS.on('key',function(dir){
+ if(!held || live)return false;
+ release();
+ if(dir==='enter'){open();return true;}
+ var selector=dir==='right'?'#tab-donate':'#tab-torrents';
+ if(dir==='down')selector='#home-rows .catalog-row:not(.home-row-hidden) .home-card';
+ TS.dom.query(selector,{limit:1}).then(function(b){if(b.length)return TS.dom.focus(b[0].h);}).catch(function(){});
+ return true;
+});
+TS.on('screen',function(name){release();if(name!=='search')clearHint();attach();});
 TS.on('home',attach);
 attach();
 setTimeout(attach,1200);
