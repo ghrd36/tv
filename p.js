@@ -1,11 +1,12 @@
 (function(){
 'use strict';
-TS.register({name:'Постеры и критики',version:'1.4',settings:true,description:'Rotten Tomatoes и Metacritic на главной и в карточке. Изменить ключ можно через «Открыть».'});
+TS.register({name:'Постеры и критики',version:'1.5',settings:true,description:'КП сохраняется после открытия фильма. Для RT и Metacritic добавьте ключ MDBList через «Открыть».'});
 TS.ui.addStyle([
 '#home-rows .home-card:not(.home-cat-tile) .torrent-poster{position:relative;overflow:hidden;border-radius:.72vw!important;box-shadow:0 .25vw .65vw #0007}',
 '#home-rows .home-card.focused:not(.home-cat-tile) .torrent-poster{outline:.2vw solid #fff;outline-offset:-.2vw;box-shadow:0 0 0 .14vw #fff}',
 '.ext-detail-block .tpcrit,.ext-detail-btn[data-ext-button="mdbkey"],#detail-cinema-ratings .tpinline.tpscore,.torrent-poster .tpcrit{display:none!important}',
-'.tp14score img.tp14icon[alt="RT"]{width:2.43em!important;height:1.08em!important;border-radius:.2em!important}',
+'.torrent-poster .tp15kp{position:absolute;top:3.5%;right:2.5%;z-index:9;display:inline-flex;align-items:center;font:inherit;font-weight:700;font-size:1.04vw;line-height:1.2;color:#fff;background:rgba(14,17,25,.86);border-radius:.32em;padding:.19em .32em;pointer-events:none;white-space:nowrap}',
+'.torrent-poster .tp15kp b{color:#ff763d;font-size:.81em;margin-right:.37em;font-weight:800}',
 '.tp14strip{display:flex;align-items:center;justify-content:center;pointer-events:none;color:white;font-family:inherit;font-weight:700;line-height:1;text-shadow:0 1px 4px rgba(0,0,0,.7)}',
 '.torrent-poster .tp14strip{position:absolute;z-index:8;left:0;right:0;bottom:0;padding:19% 0 7%;background:linear-gradient(transparent,rgba(5,9,16,.91));font-size:.98vw}',
 '.tp14strip .tp14score{display:inline-flex;align-items:center;white-space:nowrap;margin:0 .24em}',
@@ -18,7 +19,7 @@ var api=TS.storage.get('mdb',''), cache=TS.storage.get('scores',{}), active={}, 
 function id(m){return m && /^\d+$/.test(m.tmdbId) ? (m.type==='tv'?'show':'movie')+'/'+m.tmdbId : '';}
 function prune(){
  var list=Object.keys(cache).sort(function(a,b){return cache[b].time-cache[a].time;});
- list.forEach(function(k,i){if(i>=480 || Date.now()-cache[k].time>=86400000) delete cache[k];});
+ list.forEach(function(k,i){if(i>=1400 || Date.now()-cache[k].time>=604800000) delete cache[k];});
  TS.storage.set('scores',cache);
 }
 prune();
@@ -35,12 +36,38 @@ function parse(rows){
  });
  return out;
 }
+var kp=TS.storage.get('kp15',{}), kpTimer, inflight=0;
+function known(k){
+ return api && cache[k] && Date.now()-cache[k].time<604800000?cache[k].data:null;
+}
+async function rememberKP(g,k){
+ if(!k || g!==generation)return;
+ var ref=k.replace('show/','tv_').replace('movie/','movie_');
+ var selector='#detail-cinema-score[data-key="'+ref+'"] #detail-cinema-ratings .is-kp';
+ var badge=(await TS.dom.query(selector,{limit:1}))[0];
+ if(!badge||!badge.visible||g!==generation)return;
+ var m=/^КП\s*(\d{1,2}(?:[.,]\d+)?)$/.exec((badge.text||'').trim());
+ if(!m)return;
+ var v=Number(m[1].replace(',','.'));
+ if(!(v>0 && v<=10) || id(await TS.app.detail())!==k || g!==generation)return;
+ if(kp[k] && kp[k].v===v && Date.now()-kp[k].t<3600000)return;
+ kp[k]={v:v,t:Date.now()};
+ var list=Object.keys(kp).sort(function(a,b){return kp[b].t-kp[a].t;});
+ list.slice(1500).forEach(function(n){delete kp[n];});
+ TS.storage.set('kp15',kp);
+}
+function watchKP(g,k,step){
+ if(g!==generation||!k)return;
+ rememberKP(g,k).catch(function(){}).then(function(){
+  if(g===generation && step<10)kpTimer=setTimeout(function(){watchKP(g,k,step+1);},[100,200,350,500,850,1200,1800,2500,3500,5000][step]);
+ });
+}
 function scores(k){
  if(!k || !api)return Promise.resolve(null);
  if(cache[k] && Date.now()-cache[k].time<86400000)return Promise.resolve(cache[k].data);
  if(active[k])return active[k];
  if(Date.now()<paused)return Promise.resolve(null);
- var rev=revision;
+ var rev=revision;inflight++;
  active[k]=TS.fetch('https://api.mdblist.com/tmdb/'+k+'?apikey='+encodeURIComponent(api)).then(function(res){
   if(rev!==revision)return null;
   if(res.status===404)return put(k,{});
@@ -56,10 +83,10 @@ function scores(k){
  }).catch(function(e){
   if(rev===revision){paused=Date.now()+60000;status=/^(Проверь|Лимит|MDBList)/.test(e.message)?e.message:'Нет связи с MDBList';}
   return null;
- }).then(function(v){if(rev===revision)delete active[k];return v;});
+ }).then(function(v){inflight--;if(rev===revision)delete active[k];return v;});
  return active[k];
 }
-var rtIcon='data:image/png;base64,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';
+
 function badges(r,full,key){
  if(!r)return '';
  var html='';
@@ -67,7 +94,7 @@ function badges(r,full,key){
   var cls=full?'detail-cinema-rating tp14inline tp-'+key.replace('/','-')+' ':'';
   return '<span class="'+cls+'tp14score" title="'+label+'"><img class="tp14icon" alt="'+alt+'" src="'+path+'">'+value+'</span>';
  }
- if(r.tomatoes!=null)html+=score('Rotten Tomatoes','RT',rtIcon,r.tomatoes+'%');
+ if(r.tomatoes!=null)html+=score('Rotten Tomatoes','RT','https://upload.wikimedia.org/wikipedia/commons/'+(r.tomatoes>=60?'5/5b/Rotten_Tomatoes.svg':'5/52/Rotten_Tomatoes_rotten.svg'),r.tomatoes+'%');
  if(r.metacritic!=null)html+=score('Metacritic','MC','https://upload.wikimedia.org/wikipedia/commons/2/20/Metacritic.svg',r.metacritic);
  return full?html:(html?'<span class="tp14strip">'+html+'</span>':'');
 }
@@ -78,8 +105,10 @@ async function inlineRatings(g,k,r){
  if(row && g===generation){
   var prev=(await TS.dom.query('.tp14inline',{root:row.h,text:false})).filter(function(x){return x.own;});
   var html=badges(r,true,k);
+  var signature='ver-'+(r&&r.tomatoes)+'-'+(r&&r.metacritic);
+  html=html.replace(/tp14inline /g,'tp14inline '+signature+' ');
   var count=r?Number(r.tomatoes!=null)+Number(r.metacritic!=null):0;
-  if(prev.length!==count || prev.some(function(x){return x.cls.split(' ').indexOf('tp-'+k.replace('/','-'))<0;})){
+  if(prev.length!==count || prev.some(function(x){return x.cls.split(' ').indexOf(signature)<0 || x.cls.split(' ').indexOf('tp-'+k.replace('/','-'))<0;})){
    for(var i=0;i<prev.length && g===generation;i++)await TS.dom.remove(prev[i].h);
    if(html && g===generation && id(await TS.app.detail())===k && g===generation)
     await TS.dom.create(html,{parent:row.h});
@@ -100,10 +129,10 @@ function monitor(g,k,data,step){
  },step<3?500:3500);
 }
 function refresh(){
- clearTimeout(repair);
+ clearTimeout(repair);clearTimeout(kpTimer);
  var g=++generation;
  clearTimeout(timer);
- timer=setTimeout(function(){scan(g).catch(function(){});},350);
+ timer=setTimeout(function(){scan(g).catch(function(){});},24);
 }
 async function scan(g){
  var screen=await TS.app.screen();
@@ -111,7 +140,10 @@ async function scan(g){
  if(screen==='detail'){
   var k=id(await TS.app.detail());
   if(g!==generation)return;
-  var data=await scores(k);
+  watchKP(g,k,0);
+  var cached=known(k);
+  if(cached)await inlineRatings(g,k,cached);
+  var data=await scores(k) || cached;
   if(g!==generation)return;
   monitor(g,k,data,0);
   await inlineRatings(g,k,data);
@@ -125,25 +157,42 @@ async function scan(g){
   var r=c.rect;
   return c.visible && r && r.w>0 && r.h>0 && r.x+r.w>0 && r.y+r.h>0 && r.x<vp.rect.w && r.y<vp.rect.h;
  }).sort(function(a,b){return Number(b.focused)-Number(a.focused);}).slice(0,20);
+ // Local paint is independent of every pending network request.
+ async function paint(c,k,box,r){
+  if(g!==generation)return;
+  var top=kp[k] && Date.now()-kp[k].t<604800000?kp[k].v.toFixed(1):'';
+  var tag='tp-'+k.replace('/','-')+'-k'+top.replace('.','_')+'-r'+(r&&r.tomatoes)+'-m'+(r&&r.metacritic);
+  var old=(await TS.dom.query('.tp14strip,.tp15kp',{root:box.h,text:false})).filter(function(x){return x.own;});
+  var html=badges(r,false);
+  if(old.length===Number(!!top)+Number(!!html) && old.every(function(x){return x.cls.split(' ').indexOf(tag)>=0;}))return;
+  if(g!==generation || id(await TS.app.item(c.h))!==k || g!==generation)return;
+  for(var i=0;i<old.length && g===generation;i++)await TS.dom.remove(old[i].h);
+  html=html.replace('class="tp14strip"','class="tp14strip '+tag+'"');
+  if(top)html+='<span class="tp15kp '+tag+'" title="Кинопоиск"><b>КП</b>'+top+'</span>';
+  if(html && g===generation)await TS.dom.create(html,{parent:box.h});
+ }
+ var jobs=await Promise.all(cards.map(async function(c){
+  try{
+   var pair=await Promise.all([TS.app.item(c.h),TS.dom.query('.torrent-poster',{root:c.h,limit:1,text:false})]);
+   var k=id(pair[0]),box=pair[1][0];
+   if(!box||g!==generation)return;
+   await paint(c,k,box,known(k));
+   if(k && api && (!cache[k] || Date.now()-cache[k].time>=86400000))return {c:c,k:k,box:box};
+  }catch(ignore){}
+ }));
+ jobs=jobs.filter(Boolean);
  async function next(){
-  while(g===generation && cards.length){
-   var c=cards.shift();
+  while(g===generation && jobs.length){
+   var j=jobs.shift();
    try{
-    var key=id(await TS.app.item(c.h));
-    var box=(await TS.dom.query('.torrent-poster',{root:c.h,limit:1,text:false}))[0];
-    if(!box || g!==generation)continue;
-    var old=await TS.dom.query('.tp14strip',{root:box.h,text:false});
-    var label='tp-'+key.replace('/','-');
-    if(old.length && api && cache[key] && Date.now()-cache[key].time<86400000 && old[0].cls.split(' ').indexOf(label)>=0)continue;
-    for(var i=0;i<old.length;i++)if(old[i].own)await TS.dom.remove(old[i].h);
-    if(!key || g!==generation)continue;
-    var html=badges(await scores(key),false);
-    if(!html || g!==generation || id(await TS.app.item(c.h))!==key || g!==generation)continue;
-    await TS.dom.create(html.replace('class="tp14strip"','class="tp14strip '+label+'"'),{parent:box.h});
+    while(inflight>=4 && !active[j.k] && g===generation)await new Promise(function(done){setTimeout(done,60);});
+    if(g!==generation)return;
+    var result=await scores(j.k);
+    if(result && g===generation)await paint(j.c,j.k,j.box,result);
    }catch(ignore){}
   }
  }
- await Promise.all([next(),next()]);
+ await Promise.all([next(),next(),next(),next()]);
 }
 TS.on('nav',function(e){if(e.screen==='home')refresh();});
 TS.on('screen',refresh);TS.on('home',refresh);TS.on('detail',refresh);
