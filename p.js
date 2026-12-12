@@ -1,14 +1,16 @@
 (function(){
 'use strict';
-TS.register({name:'Постеры и критики',version:'1.2',settings:true,description:'Rotten Tomatoes и Metacritic на главной и в карточке. Изменить ключ можно через «Открыть».'});
+TS.register({name:'Постеры и критики',version:'1.3',settings:true,description:'Rotten Tomatoes и Metacritic на главной и в карточке. Изменить ключ можно через «Открыть».'});
 TS.ui.addStyle([
 '#home-rows .home-card:not(.home-cat-tile) .torrent-poster{position:relative;overflow:hidden;border-radius:.72vw!important;box-shadow:0 .25vw .65vw #0007}',
 '#home-rows .home-card.focused:not(.home-cat-tile) .torrent-poster{outline:.2vw solid #fff;outline-offset:-.2vw;box-shadow:0 0 0 .14vw #fff}',
-'.tpcrit{display:flex;align-items:center;justify-content:center;gap:.32em;font:bold 1.05vw Arial,sans-serif;color:white;pointer-events:none}',
-'.torrent-poster .tpcrit{position:absolute;z-index:8;left:0;right:0;bottom:0;padding:16% 0 7%;background:linear-gradient(transparent,rgba(5,9,16,.91));font-size:.87vw}',
-'.tpcrit span{display:inline-block;background:#121721;color:white;padding:.26em .4em;border-radius:.36em;white-space:nowrap;line-height:1.15}',
-'.tpcrit .tprt b{color:#ff8376}.tpcrit .tpmc b{color:#a7ec88}',
-'.tpcrit .tpcredit{color:#bfc7d2;font-size:.8em}'
+'.tpcrit{display:flex;align-items:center;justify-content:center;pointer-events:none;color:white;font-family:inherit;font-weight:700;line-height:1;text-shadow:0 1px 4px rgba(0,0,0,.7)}',
+'.torrent-poster .tpcrit{position:absolute;z-index:8;left:0;right:0;bottom:0;padding:19% 0 7%;background:linear-gradient(transparent,rgba(5,9,16,.91));font-size:.98vw}',
+'.tpcrit .tpscore{display:inline-flex;align-items:center;white-space:nowrap;margin:0 .24em}',
+'.tpscore img.tpicon{display:inline-block!important;position:static!important;width:1.2em!important;height:1.2em!important;object-fit:contain;flex:none;margin:0 .29em 0 0;filter:drop-shadow(0 1px 2px #0006)}',
+'#detail-view.catalog-detail-mode.detail-cinema .detail-cinema-head #detail-cinema-ratings .detail-cinema-rating{margin:0 .65em 0 0;white-space:nowrap}',
+'#detail-cinema-ratings .tpscore{font-family:inherit;pointer-events:none}',
+'#detail-cinema-ratings .tpscore:last-child{margin-right:0!important}'
 ].join(''));
 var api=TS.storage.get('mdb',''), cache=TS.storage.get('scores',{}), active={}, paused=0, status='', revision=0, timer, saveTimer;
 function id(m){return m && /^\d+$/.test(m.tmdbId) ? (m.type==='tv'?'show':'movie')+'/'+m.tmdbId : '';}
@@ -40,14 +42,13 @@ function scores(k){
  active[k]=TS.fetch('https://api.mdblist.com/tmdb/'+k+'?apikey='+encodeURIComponent(api)).then(function(res){
   if(rev!==revision)return null;
   if(res.status===404)return put(k,{});
-  if(res.status===401)showSetup(true);
   if(res.status===401 || res.status===403)throw Error('Проверь ключ MDBList');
   if(res.status===429)throw Error('Лимит MDBList. Повтори позже');
   if(!res.ok)throw Error('MDBList HTTP '+res.status);
   return res.json().then(function(d){
    if(rev!==revision)return null;
    if(!d || !Array.isArray(d.ratings))throw Error('Проверь ключ и ответ MDBList');
-   showSetup(false);status='MDBList подключён';
+   status='MDBList подключён';
    return put(k,parse(d.ratings));
   });
  }).catch(function(e){
@@ -56,14 +57,48 @@ function scores(k){
  }).then(function(v){if(rev===revision)delete active[k];return v;});
  return active[k];
 }
-function badges(r,full){
+var icons='https://upload.wikimedia.org/wikipedia/commons/';
+function badges(r,full,key){
+ if(!r)return '';
  var html='';
- if(r && r.tomatoes!=null)html+='<span class="tprt"><b>'+(full?'Rotten Tomatoes':'RT')+'</b> '+r.tomatoes+'%</span>';
- if(r && r.metacritic!=null)html+='<span class="tpmc"><b>'+(full?'Metacritic':'MC')+'</b> '+r.metacritic+(full?'/100':'')+'</span>';
- return html?'<span class="tpcrit">'+html+(full?'<span class="tpcredit">MDBList</span>':'')+'</span>':'';
+ function score(label,alt,path,value){
+  var cls=full?'detail-cinema-rating tpinline tp-'+key.replace('/','-')+' ':'';
+  return '<span class="'+cls+'tpscore" title="'+label+'"><img class="tpicon" alt="'+alt+'" src="'+icons+path+'">'+value+'</span>';
+ }
+ if(r.tomatoes!=null)html+=score('Rotten Tomatoes','RT',r.tomatoes>=60?'5/5b/Rotten_Tomatoes.svg':'5/52/Rotten_Tomatoes_rotten.svg',r.tomatoes+'%');
+ if(r.metacritic!=null)html+=score('Metacritic','MC','2/20/Metacritic.svg',r.metacritic);
+ return full?html:(html?'<span class="tpcrit">'+html+'</span>':'');
 }
-var generation=0, last='';
+var generation=0, repair;
+async function inlineRatings(g,k,r){
+ if(g!==generation)return;
+ var row=(await TS.dom.query('#detail-cinema-ratings',{limit:1,text:false}))[0];
+ if(row && g===generation){
+  var prev=(await TS.dom.query('.tpinline',{root:row.h,text:false})).filter(function(x){return x.own;});
+  var html=badges(r,true,k);
+  var count=r?Number(r.tomatoes!=null)+Number(r.metacritic!=null):0;
+  if(prev.length!==count || prev.some(function(x){return x.cls.split(' ').indexOf('tp-'+k.replace('/','-'))<0;})){
+   for(var i=0;i<prev.length && g===generation;i++)await TS.dom.remove(prev[i].h);
+   if(html && g===generation && id(await TS.app.detail())===k && g===generation)
+    await TS.dom.create(html,{parent:row.h});
+  }
+ }
+}
+// The app rebuilds this row after its own asynchronous rating requests.
+function monitor(g,k,data,step){
+ if(g!==generation || !data)return;
+ repair=setTimeout(async function(){
+  if(g!==generation)return;
+  try{
+   if(await TS.app.screen()!=='detail')return;
+   if(id(await TS.app.detail())!==k){refresh();return;}
+   await inlineRatings(g,k,data);
+  }catch(ignore){}
+  monitor(g,k,data,step+1);
+ },step<3?500:3500);
+}
 function refresh(){
+ clearTimeout(repair);
  var g=++generation;
  clearTimeout(timer);
  timer=setTimeout(function(){scan(g).catch(function(){});},350);
@@ -74,13 +109,12 @@ async function scan(g){
  if(screen==='detail'){
   var k=id(await TS.app.detail());
   if(g!==generation)return;
-  if(last!==k){last=k;TS.ui.setDetailBlock('');}
   var data=await scores(k);
-  if(g===generation && k && id(await TS.app.detail())===k && g===generation)
-   TS.ui.setDetailBlock(badges(data,true));
+  if(g!==generation)return;
+  monitor(g,k,data,0);
+  await inlineRatings(g,k,data);
   return;
  }
- last='';TS.ui.setDetailBlock('');
  if(screen!=='home')return;
  var vp=(await TS.dom.query('body',{rect:true,text:false,limit:1}))[0];
  if(!vp || !vp.rect)return;
@@ -111,16 +145,6 @@ async function scan(g){
 }
 TS.on('nav',function(e){if(e.screen==='home')refresh();});
 TS.on('screen',refresh);TS.on('home',refresh);TS.on('detail',refresh);
-// The host handles OK on an extension tile before the settings panel.
-var setupVisible=false;
-function showSetup(visible){
- if(visible===setupVisible)return;
- setupVisible=visible;
- if(visible)TS.ui.addButton({id:'mdbkey',label:'Ключ MDBList',style:'wide',icon:'key',position:'end'});
- else TS.ui.removeButton('mdbkey');
-}
-showSetup(!api);
-TS.on('button',function(e){if(e && e.id==='mdbkey')openKeyboard();});
 TS.on('settings',openKeyboard);
 function focusKeyboard(){
  var el=document.querySelector('#keys .focused') || document.querySelector('#keys button');
@@ -158,7 +182,7 @@ function openKeyboard(){
  function save(v){
   revision++;active={};paused=0;status='';api=v;cache={};prune();
   if(v)TS.storage.set('mdb',v);else TS.storage.remove('mdb');
-  TS.panel.close();showSetup(!v);refresh();
+  TS.panel.close();refresh();
  }
  function draw(){
   keys.innerHTML='';
