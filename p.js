@@ -1,6 +1,6 @@
 (function(){
 'use strict';
-TS.register({name:'Постеры и критики',version:'1.0',settings:true,description:'Rotten Tomatoes и Metacritic на главной и в карточке. Открыть → ввести личный ключ MDBList.'});
+TS.register({name:'Постеры и критики',version:'1.1',settings:true,description:'Rotten Tomatoes и Metacritic на главной и в карточке. Для ввода открой любой фильм → Ключ MDBList.'});
 TS.ui.addStyle([
 '#home-rows .home-card:not(.home-cat-tile) .torrent-poster{position:relative;overflow:hidden;border-radius:.72vw!important;box-shadow:0 .25vw .65vw #0007}',
 '#home-rows .home-card.focused:not(.home-cat-tile) .torrent-poster{outline:.2vw solid #fff;outline-offset:-.2vw;box-shadow:0 0 0 .14vw #fff}',
@@ -110,15 +110,42 @@ async function scan(g){
 }
 TS.on('nav',function(e){if(e.screen==='home')refresh();});
 TS.on('screen',refresh);TS.on('home',refresh);TS.on('detail',refresh);
-TS.on('settings',function(){
- var draft='',upper=false;
- document.body.innerHTML='<div style="max-width:38em;margin:auto;padding:1em;font:1.45vw Arial;color:white"><h2>Ключ MDBList</h2><p>mdblist.com → Preferences → API. Ввод с пульта, регистр важен.</p><p id="info"></p><div id="keys"></div><p>RT — доля положительных рецензий критиков. MC — оценка из 100. Ключ хранится на устройстве. Идентификаторы видимых фильмов и сериалов передаются в MDBList.</p></div>';
+// The host handles OK on an extension tile before the settings panel.
+TS.ui.addButton({id:'mdbkey',label:'Ключ MDBList',style:'wide',icon:'key',position:'end'});
+TS.on('button',function(e){if(e && e.id==='mdbkey')openKeyboard();});
+TS.on('settings',openKeyboard);
+function focusKeyboard(){
+ var el=document.querySelector('#keys .focused') || document.querySelector('#keys button');
+ if(el && el.focus)el.focus();
+}
+TS.on('panel',function(e){
+ if(e && e.open)focusKeyboard();
+ else document.body.innerHTML='';
+});
+function openKeyboard(){
+ var draft='',upper=false,saveButton,phoneButton;
+ document.body.innerHTML='<div style="max-width:38em;margin:auto;padding:1em;font:1.45vw Arial;color:white"><h2>Ключ MDBList</h2><p>Выбери «Ввод с телефона», вставь ключ через VIDAA и нажми «Сохранить». Или набери ключ пультом.</p><input id="phone" type="text" placeholder="Ключ MDBList" maxlength="100" autocomplete="off" autocapitalize="off" spellcheck="false" autocorrect="off" style="box-sizing:border-box;width:96%;font:inherit;padding:.45em;background:#17233a;color:white;border:2px solid #7990bb;border-radius:.35em;-webkit-text-security:disc"><p id="info"></p><div id="keys"></div><p>RT — доля положительных рецензий критиков. MC — оценка из 100. Ключ хранится на устройстве. Идентификаторы видимых фильмов и сериалов передаются в MDBList.</p></div>';
  var info=document.getElementById('info'),keys=document.getElementById('keys');
- function hint(){info.textContent=draft?Array(draft.length).join('•')+draft.slice(-1)+' ('+draft.length+')':(status || (api?'Ключ сохранён. Начни ввод, чтобы заменить.':'Ключ не введён')); }
+ var input=document.getElementById('phone');
+ function finish(){
+  draft=input.value.trim();hint();
+  var target=draft?saveButton:phoneButton;
+  TS.panel.focus(target);target.focus();
+ }
+ input.oninput=function(){draft=input.value;hint();};
+ input.onchange=input.oninput;
+ input.onkeydown=function(e){
+  var k=e.keyCode||e.which;
+  if(k===13 || k===40 || e.key==='Enter'||e.key==='ArrowDown'){
+   e.preventDefault();finish();
+  }
+ };
+ input.onblur=function(){draft=input.value.trim();hint();};
+ function hint(){if(input.value!==draft)input.value=draft;info.textContent=draft?'Введено символов — '+draft.length:(status || (api?'Ключ сохранён. Начни ввод, чтобы заменить.':'Ключ не введён')); }
  function button(text,fn){
   var b=document.createElement('button');b.textContent=text;
   b.style.cssText='font:inherit;color:white;background:#2c3548;border:0;border-radius:.35em;min-width:2.55em;padding:.43em;margin:.12em';
-  b.onclick=fn;keys.appendChild(b);
+  b.onclick=fn;keys.appendChild(b);return b;
  }
  function save(v){
   revision++;active={};paused=0;status='';api=v;cache={};prune();
@@ -127,6 +154,13 @@ TS.on('settings',function(){
  }
  function draw(){
   keys.innerHTML='';
+  phoneButton=button('Ввод с телефона',function(){input.focus();});
+  saveButton=button('Сохранить',function(){
+   draft=input.value.trim();
+   if(!draft || /\s/.test(draft)){info.textContent='Введи ключ без пробелов';return;}
+   save(draft);
+  });
+  keys.appendChild(document.createElement('br'));
   var chars='0123456789abcdefghijklmnopqrstuvwxyz-_.';
   if(upper)chars=chars.toUpperCase();
   chars.split('').forEach(function(ch,i){
@@ -136,11 +170,11 @@ TS.on('settings',function(){
   keys.appendChild(document.createElement('br'));
   button(upper?'abc':'ABC',function(){upper=!upper;draw();});
   button('Стереть',function(){draft=draft.slice(0,-1);hint();});
-  button('Сохранить',function(){if(draft)save(draft);else info.textContent='Сначала введи новый ключ';});
+
   button('Удалить ключ',function(){save('');});
-  hint();TS.panel.focus(keys.firstChild);
+  hint();TS.panel.focus(keys.firstChild);focusKeyboard();
  }
  TS.panel.open('MDBList');draw();
-});
+}
 refresh();
 })();
