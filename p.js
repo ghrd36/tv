@@ -1,6 +1,6 @@
 (function(){
 'use strict';
-TS.register({name:'Постеры и критики',version:'1.1',settings:true,description:'Rotten Tomatoes и Metacritic на главной и в карточке. Для ввода открой любой фильм → Ключ MDBList.'});
+TS.register({name:'Постеры и критики',version:'1.2',settings:true,description:'Rotten Tomatoes и Metacritic на главной и в карточке. Изменить ключ можно через «Открыть».'});
 TS.ui.addStyle([
 '#home-rows .home-card:not(.home-cat-tile) .torrent-poster{position:relative;overflow:hidden;border-radius:.72vw!important;box-shadow:0 .25vw .65vw #0007}',
 '#home-rows .home-card.focused:not(.home-cat-tile) .torrent-poster{outline:.2vw solid #fff;outline-offset:-.2vw;box-shadow:0 0 0 .14vw #fff}',
@@ -40,13 +40,14 @@ function scores(k){
  active[k]=TS.fetch('https://api.mdblist.com/tmdb/'+k+'?apikey='+encodeURIComponent(api)).then(function(res){
   if(rev!==revision)return null;
   if(res.status===404)return put(k,{});
+  if(res.status===401)showSetup(true);
   if(res.status===401 || res.status===403)throw Error('Проверь ключ MDBList');
   if(res.status===429)throw Error('Лимит MDBList. Повтори позже');
   if(!res.ok)throw Error('MDBList HTTP '+res.status);
   return res.json().then(function(d){
    if(rev!==revision)return null;
    if(!d || !Array.isArray(d.ratings))throw Error('Проверь ключ и ответ MDBList');
-   status='MDBList подключён';
+   showSetup(false);status='MDBList подключён';
    return put(k,parse(d.ratings));
   });
  }).catch(function(e){
@@ -111,7 +112,14 @@ async function scan(g){
 TS.on('nav',function(e){if(e.screen==='home')refresh();});
 TS.on('screen',refresh);TS.on('home',refresh);TS.on('detail',refresh);
 // The host handles OK on an extension tile before the settings panel.
-TS.ui.addButton({id:'mdbkey',label:'Ключ MDBList',style:'wide',icon:'key',position:'end'});
+var setupVisible=false;
+function showSetup(visible){
+ if(visible===setupVisible)return;
+ setupVisible=visible;
+ if(visible)TS.ui.addButton({id:'mdbkey',label:'Ключ MDBList',style:'wide',icon:'key',position:'end'});
+ else TS.ui.removeButton('mdbkey');
+}
+showSetup(!api);
 TS.on('button',function(e){if(e && e.id==='mdbkey')openKeyboard();});
 TS.on('settings',openKeyboard);
 function focusKeyboard(){
@@ -150,7 +158,7 @@ function openKeyboard(){
  function save(v){
   revision++;active={};paused=0;status='';api=v;cache={};prune();
   if(v)TS.storage.set('mdb',v);else TS.storage.remove('mdb');
-  TS.panel.close();refresh();
+  TS.panel.close();showSetup(!v);refresh();
  }
  function draw(){
   keys.innerHTML='';
