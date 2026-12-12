@@ -1,16 +1,18 @@
 (function(){
 'use strict';
-TS.register({name:'Постеры и критики',version:'1.3',settings:true,description:'Rotten Tomatoes и Metacritic на главной и в карточке. Изменить ключ можно через «Открыть».'});
+TS.register({name:'Постеры и критики',version:'1.4',settings:true,description:'Rotten Tomatoes и Metacritic на главной и в карточке. Изменить ключ можно через «Открыть».'});
 TS.ui.addStyle([
 '#home-rows .home-card:not(.home-cat-tile) .torrent-poster{position:relative;overflow:hidden;border-radius:.72vw!important;box-shadow:0 .25vw .65vw #0007}',
 '#home-rows .home-card.focused:not(.home-cat-tile) .torrent-poster{outline:.2vw solid #fff;outline-offset:-.2vw;box-shadow:0 0 0 .14vw #fff}',
-'.tpcrit{display:flex;align-items:center;justify-content:center;pointer-events:none;color:white;font-family:inherit;font-weight:700;line-height:1;text-shadow:0 1px 4px rgba(0,0,0,.7)}',
-'.torrent-poster .tpcrit{position:absolute;z-index:8;left:0;right:0;bottom:0;padding:19% 0 7%;background:linear-gradient(transparent,rgba(5,9,16,.91));font-size:.98vw}',
-'.tpcrit .tpscore{display:inline-flex;align-items:center;white-space:nowrap;margin:0 .24em}',
-'.tpscore img.tpicon{display:inline-block!important;position:static!important;width:1.2em!important;height:1.2em!important;object-fit:contain;flex:none;margin:0 .29em 0 0;filter:drop-shadow(0 1px 2px #0006)}',
+'.ext-detail-block .tpcrit,.ext-detail-btn[data-ext-button="mdbkey"],#detail-cinema-ratings .tpinline.tpscore,.torrent-poster .tpcrit{display:none!important}',
+'.tp14score img.tp14icon[alt="RT"]{width:2.43em!important;height:1.08em!important;border-radius:.2em!important}',
+'.tp14strip{display:flex;align-items:center;justify-content:center;pointer-events:none;color:white;font-family:inherit;font-weight:700;line-height:1;text-shadow:0 1px 4px rgba(0,0,0,.7)}',
+'.torrent-poster .tp14strip{position:absolute;z-index:8;left:0;right:0;bottom:0;padding:19% 0 7%;background:linear-gradient(transparent,rgba(5,9,16,.91));font-size:.98vw}',
+'.tp14strip .tp14score{display:inline-flex;align-items:center;white-space:nowrap;margin:0 .24em}',
+'.tp14score img.tp14icon{display:inline-block!important;position:static!important;width:1.2em!important;height:1.2em!important;object-fit:contain;flex:none;margin:0 .29em 0 0;filter:drop-shadow(0 1px 2px #0006)}',
 '#detail-view.catalog-detail-mode.detail-cinema .detail-cinema-head #detail-cinema-ratings .detail-cinema-rating{margin:0 .65em 0 0;white-space:nowrap}',
-'#detail-cinema-ratings .tpscore{font-family:inherit;pointer-events:none}',
-'#detail-cinema-ratings .tpscore:last-child{margin-right:0!important}'
+'#detail-cinema-ratings .tp14score{font-family:inherit;pointer-events:none}',
+'#detail-cinema-ratings .tp14score:last-child{margin-right:0!important}'
 ].join(''));
 var api=TS.storage.get('mdb',''), cache=TS.storage.get('scores',{}), active={}, paused=0, status='', revision=0, timer, saveTimer;
 function id(m){return m && /^\d+$/.test(m.tmdbId) ? (m.type==='tv'?'show':'movie')+'/'+m.tmdbId : '';}
@@ -57,24 +59,24 @@ function scores(k){
  }).then(function(v){if(rev===revision)delete active[k];return v;});
  return active[k];
 }
-var icons='https://upload.wikimedia.org/wikipedia/commons/';
+var rtIcon='data:image/png;base64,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';
 function badges(r,full,key){
  if(!r)return '';
  var html='';
  function score(label,alt,path,value){
-  var cls=full?'detail-cinema-rating tpinline tp-'+key.replace('/','-')+' ':'';
-  return '<span class="'+cls+'tpscore" title="'+label+'"><img class="tpicon" alt="'+alt+'" src="'+icons+path+'">'+value+'</span>';
+  var cls=full?'detail-cinema-rating tp14inline tp-'+key.replace('/','-')+' ':'';
+  return '<span class="'+cls+'tp14score" title="'+label+'"><img class="tp14icon" alt="'+alt+'" src="'+path+'">'+value+'</span>';
  }
- if(r.tomatoes!=null)html+=score('Rotten Tomatoes','RT',r.tomatoes>=60?'5/5b/Rotten_Tomatoes.svg':'5/52/Rotten_Tomatoes_rotten.svg',r.tomatoes+'%');
- if(r.metacritic!=null)html+=score('Metacritic','MC','2/20/Metacritic.svg',r.metacritic);
- return full?html:(html?'<span class="tpcrit">'+html+'</span>':'');
+ if(r.tomatoes!=null)html+=score('Rotten Tomatoes','RT',rtIcon,r.tomatoes+'%');
+ if(r.metacritic!=null)html+=score('Metacritic','MC','https://upload.wikimedia.org/wikipedia/commons/2/20/Metacritic.svg',r.metacritic);
+ return full?html:(html?'<span class="tp14strip">'+html+'</span>':'');
 }
 var generation=0, repair;
 async function inlineRatings(g,k,r){
  if(g!==generation)return;
  var row=(await TS.dom.query('#detail-cinema-ratings',{limit:1,text:false}))[0];
  if(row && g===generation){
-  var prev=(await TS.dom.query('.tpinline',{root:row.h,text:false})).filter(function(x){return x.own;});
+  var prev=(await TS.dom.query('.tp14inline',{root:row.h,text:false})).filter(function(x){return x.own;});
   var html=badges(r,true,k);
   var count=r?Number(r.tomatoes!=null)+Number(r.metacritic!=null):0;
   if(prev.length!==count || prev.some(function(x){return x.cls.split(' ').indexOf('tp-'+k.replace('/','-'))<0;})){
@@ -130,14 +132,14 @@ async function scan(g){
     var key=id(await TS.app.item(c.h));
     var box=(await TS.dom.query('.torrent-poster',{root:c.h,limit:1,text:false}))[0];
     if(!box || g!==generation)continue;
-    var old=await TS.dom.query('.tpcrit',{root:box.h,text:false});
+    var old=await TS.dom.query('.tp14strip',{root:box.h,text:false});
     var label='tp-'+key.replace('/','-');
     if(old.length && api && cache[key] && Date.now()-cache[key].time<86400000 && old[0].cls.split(' ').indexOf(label)>=0)continue;
     for(var i=0;i<old.length;i++)if(old[i].own)await TS.dom.remove(old[i].h);
     if(!key || g!==generation)continue;
     var html=badges(await scores(key),false);
     if(!html || g!==generation || id(await TS.app.item(c.h))!==key || g!==generation)continue;
-    await TS.dom.create(html.replace('class="tpcrit"','class="tpcrit '+label+'"'),{parent:box.h});
+    await TS.dom.create(html.replace('class="tp14strip"','class="tp14strip '+label+'"'),{parent:box.h});
    }catch(ignore){}
   }
  }
